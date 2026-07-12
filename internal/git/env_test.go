@@ -1,6 +1,8 @@
 package git
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -81,6 +83,35 @@ func TestNonInteractiveEnv_SetsPWDToDir(t *testing.T) {
 
 	if got["PWD"] != "/work/dir" {
 		t.Errorf("PWD = %q, want \"/work/dir\"", got["PWD"])
+	}
+}
+
+// TestNonInteractiveEnv_AbsolutizesRelativeDir locks in the fix for the
+// "invalid gate path: ." bug. triggerRun pushes to the gate with dir=".",
+// and a literal PWD=. propagates through git push → git-receive-pack → the
+// gate's post-receive hook, whose shell adopts the inherited $PWD because
+// "." names the same inode as the cwd — so $(pwd) prints "." and the daemon
+// rejects the gate path. POSIX requires PWD to be "an absolute pathname of
+// the current working directory"; os/exec's environ() enforces this with
+// filepath.Abs(c.Dir), and this helper must match.
+func TestNonInteractiveEnv_AbsolutizesRelativeDir(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "plan9" {
+		t.Skip("PWD is not injected on this platform")
+	}
+	t.Setenv("PWD", "/somewhere/else")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := resolveEnv(NonInteractiveEnv("."))
+	if got["PWD"] != cwd {
+		t.Errorf(`NonInteractiveEnv(".") PWD = %q, want cwd %q`, got["PWD"], cwd)
+	}
+
+	got = resolveEnv(NonInteractiveEnv("sub/dir"))
+	if want := filepath.Join(cwd, "sub", "dir"); got["PWD"] != want {
+		t.Errorf(`NonInteractiveEnv("sub/dir") PWD = %q, want %q`, got["PWD"], want)
 	}
 }
 

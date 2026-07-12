@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -71,7 +72,7 @@ func newDaemonNotifyPushCmd() *cobra.Command {
 
 			var result ipc.PushReceivedResult
 			return client.Call(ipc.MethodPushReceived, &ipc.PushReceivedParams{
-				Gate:      gate,
+				Gate:      absGatePath(gate),
 				Ref:       ref,
 				Old:       oldSHA,
 				New:       newSHA,
@@ -92,6 +93,22 @@ func newDaemonNotifyPushCmd() *cobra.Command {
 	_ = cmd.MarkFlagRequired("new")
 
 	return cmd
+}
+
+// absGatePath returns gate as an absolute path. The post-receive hook derives
+// the gate path from its shell's logical pwd, which adopts the PUSHER's $PWD
+// across receive-pack's chdir into the bare repo — a pusher spawned with a
+// relative PWD (e.g. PWD=. from a cmd.Env that skipped absolutizing its Dir)
+// makes the hook send --gate "." and the daemon rejects it as an invalid gate
+// path. This process is spawned by that hook with cwd = the gate bare repo,
+// so filepath.Abs — whose os.Getwd only trusts an absolute $PWD and otherwise
+// asks the kernel — recovers the real path even from a poisoned environment.
+func absGatePath(gate string) string {
+	abs, err := filepath.Abs(gate)
+	if err != nil {
+		return gate
+	}
+	return abs
 }
 
 func parseSkipPushOptions(options []string) ([]types.StepName, error) {

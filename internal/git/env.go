@@ -2,6 +2,7 @@ package git
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 )
 
@@ -31,9 +32,15 @@ func NonInteractiveEnv(dir string) []string {
 		"GIT_TERMINAL_PROMPT=0",
 	)
 	// Mirror os/exec, which only injects PWD when Cmd.Env is nil and skips it
-	// on these platforms.
+	// on these platforms. Like os/exec's environ(), absolutize first: POSIX
+	// defines PWD as "an absolute pathname of the current working directory",
+	// and a relative value (e.g. dir=".") survives chdir in descendants — a
+	// gate push spawned with PWD=. reaches the post-receive hook, whose shell
+	// adopts it and reports $(pwd) as ".", breaking gate-path resolution.
 	if dir != "" && runtime.GOOS != "windows" && runtime.GOOS != "plan9" {
-		env = append(env, "PWD="+dir)
+		if pwd, err := filepath.Abs(dir); err == nil {
+			env = append(env, "PWD="+pwd)
+		}
 	}
 	return env
 }
